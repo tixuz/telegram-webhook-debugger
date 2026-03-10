@@ -71,13 +71,16 @@ def send_queued_messages():
     while True:
         try:
             message = message_queue.get()
+            logger.info(f"Processing queued message: {message[:80]}...")
             # Determine recipients
             recipients = RECEIVER_CHAT_IDS if RECEIVER_CHAT_IDS else [ADMIN_CHAT_ID]
+            logger.debug(f"Sending to recipients: {recipients}")
             for chat_id in recipients:
                 try:
                     bot.send_message(chat_id=chat_id, text=message)
+                    logger.info(f"✓ Sent to chat_id {chat_id}")
                 except Exception as e:
-                    logger.error(f"Failed to send Telegram message to {chat_id}: {e}")
+                    logger.error(f"Failed to send to {chat_id}: {e}")
             message_queue.task_done()
         except Exception as e:
             logger.error(f"Error in send_queued_messages: {e}")
@@ -237,7 +240,13 @@ async def removeuser_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(f"User {rm_id} not found in receiver list.")
 
 def run_telegram_bot():
-    """Run the Telegram bot polling in background."""
+    """Run the Telegram bot polling in background with its own asyncio event loop."""
+    import asyncio
+
+    # Create a new event loop for this thread
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+
     # Build application
     application = Application.builder().token(TG_BOT_TOKEN).build()
 
@@ -254,9 +263,13 @@ def run_telegram_bot():
     consumer_thread = threading.Thread(target=send_queued_messages, daemon=True)
     consumer_thread.start()
 
-    # Start polling
-    logger.info("Telegram bot started polling")
-    application.run_polling(allowed_updates=Update.ALL_TYPES)
+    logger.info("Telegram bot starting polling...")
+    try:
+        loop.run_until_complete(application.run_polling(allowed_updates=Update.ALL_TYPES))
+    except Exception as e:
+        logger.error(f"Telegram bot polling crashed: {e}")
+    finally:
+        loop.close()
 
 # --- Utility: Sanitize any string value for safe logging ---
 def sanitize_value(value):
