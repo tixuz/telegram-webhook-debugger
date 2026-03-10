@@ -63,8 +63,24 @@ AUTHORIZED_CHAT_IDS = {ADMIN_CHAT_ID} | set(RECEIVER_CHAT_IDS)
 # --- Telegram Bot ---
 
 def send_queued_messages():
-    """Stub - will be implemented in next task"""
-    pass
+    """Consume message_queue and send to authorized receivers."""
+    from telegram import Bot
+    bot = Bot(token=TG_BOT_TOKEN)
+
+    while True:
+        try:
+            message = message_queue.get()
+            # Determine recipients
+            recipients = RECEIVER_CHAT_IDS if RECEIVER_CHAT_IDS else [ADMIN_CHAT_ID]
+            for chat_id in recipients:
+                try:
+                    bot.send_message(chat_id=chat_id, text=message)
+                except Exception as e:
+                    logger.error(f"Failed to send Telegram message to {chat_id}: {e}")
+            message_queue.task_done()
+        except Exception as e:
+            logger.error(f"Error in send_queued_messages: {e}")
+            time.sleep(5)  # backoff on error
 
 async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text("Welcome! Use /help to see commands.")
