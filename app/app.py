@@ -64,7 +64,7 @@ AUTHORIZED_CHAT_IDS = {ADMIN_CHAT_ID} | set(RECEIVER_CHAT_IDS)
 # --- Telegram Bot ---
 
 def send_queued_messages():
-    """Consume message_queue and send to authorized receivers."""
+    """Consume message_queue and send to admin plus all receivers."""
     from telegram import Bot
     bot = Bot(token=TG_BOT_TOKEN)
 
@@ -72,9 +72,9 @@ def send_queued_messages():
         try:
             message = message_queue.get()
             logger.info(f"Processing queued message: {message[:80]}...")
-            # Determine recipients
-            recipients = RECEIVER_CHAT_IDS if RECEIVER_CHAT_IDS else [ADMIN_CHAT_ID]
-            logger.debug(f"Sending to recipients: {recipients}")
+            # Always send to admin AND receivers (deduplicated)
+            recipients = list({ADMIN_CHAT_ID} | set(RECEIVER_CHAT_IDS))
+            logger.debug(f"Sending to {len(recipients)} recipients: {recipients}")
             for chat_id in recipients:
                 try:
                     bot.send_message(chat_id=chat_id, text=message)
@@ -240,13 +240,7 @@ async def removeuser_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(f"User {rm_id} not found in receiver list.")
 
 def run_telegram_bot():
-    """Run the Telegram bot polling in background with its own asyncio event loop."""
-    import asyncio
-
-    # Create a new event loop for this thread
-    loop = asyncio.new_event_loop()
-    asyncio.set_event_loop(loop)
-
+    """Run the Telegram bot polling in main thread."""
     # Build application
     application = Application.builder().token(TG_BOT_TOKEN).build()
 
@@ -264,12 +258,7 @@ def run_telegram_bot():
     consumer_thread.start()
 
     logger.info("Telegram bot starting polling...")
-    try:
-        loop.run_until_complete(application.run_polling(allowed_updates=Update.ALL_TYPES))
-    except Exception as e:
-        logger.error(f"Telegram bot polling crashed: {e}")
-    finally:
-        loop.close()
+    application.run_polling(allowed_updates=Update.ALL_TYPES)
 
 # --- Utility: Sanitize any string value for safe logging ---
 def sanitize_value(value):
@@ -425,15 +414,18 @@ def custom_webhook_receiver(subpath):
 
 # --- Start server ---
 if __name__ == '__main__':
-    app.config['MAX_CONTENT_LENGTH'] = 2 * 1024 * 1024
+    import asyncio
 
-    # Start Telegram bot in background thread
-    bot_thread = threading.Thread(target=run_telegram_bot, daemon=True)
-    bot_thread.start()
-    print("🚀 Starting Flask webhook server on http://0.0.0.0:5000")
-    print("🤖 Telegram bot running in background thread")
+    # Start Flask in background thread
+    flask_thread = threading.Thread(
+        target=lambda: app.run(host='0.0.0.0', port=5000, use_reloader=False),
+        daemon=True
+    )
+    flask_thread.start()
+    print("🚀 Starting Flask webhook server in background thread on http://0.0.0.0:5000")
 
+    # Start Telegram bot in main thread (so asyncio works properly)
     try:
-        app.run(host='0.0.0.0', port=5000)
+        run_telegram_bot()
     except KeyboardInterrupt:
         print("\n🛑 Shutting down gracefully...")
