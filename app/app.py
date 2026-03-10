@@ -411,5 +411,15 @@ def custom_webhook_receiver(subpath):
 
 # --- Start server ---
 if __name__ == '__main__':
-    app.config['MAX_CONTENT_LENGTH'] = 2 * 1024 * 1024  # Optional: Limit to 2MB
-    app.run(host='0.0.0.0', port=5000)
+    app.config['MAX_CONTENT_LENGTH'] = 2 * 1024 * 1024
+
+    # Start Telegram bot in background thread
+    bot_thread = threading.Thread(target=run_telegram_bot, daemon=True)
+    bot_thread.start()
+    print("🚀 Starting Flask webhook server on http://0.0.0.0:5000")
+    print("🤖 Telegram bot running in background thread")
+
+    try:
+        app.run(host='0.0.0.0', port=5000)
+    except KeyboardInterrupt:
+        print("\n🛑 Shutting down gracefully...")
