@@ -37,6 +37,16 @@ if RECEIVER_IDS_STR:
     except ValueError:
         raise ValueError("RECEIVER_CHAT_IDS must be comma-separated integers")
 
+# Thread-safe message queue for Telegram
+message_queue = queue.Queue()
+
+# Total webhooks counter (thread-safe)
+total_webhooks = 0
+webhooks_lock = threading.Lock()
+
+# Bot start time for uptime calculation
+start_time = datetime.now()
+
 # --- Utility: Sanitize any string value for safe logging ---
 def sanitize_value(value):
     if isinstance(value, str):
