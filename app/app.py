@@ -1,3 +1,4 @@
+import asyncio
 import csv
 import json
 import base64
@@ -63,28 +64,28 @@ AUTHORIZED_CHAT_IDS = {ADMIN_CHAT_ID} | set(RECEIVER_CHAT_IDS)
 
 # --- Telegram Bot ---
 
-def send_queued_messages():
-    """Consume message_queue and send to admin plus all receivers."""
+async def send_queued_messages_async():
+    """Async task: consume message_queue and send to admin + receivers."""
     from telegram import Bot
     bot = Bot(token=TG_BOT_TOKEN)
-
+    loop = asyncio.get_event_loop()
     while True:
         try:
-            message = message_queue.get()
+            # Get message from blocking queue without blocking event loop
+            message = await loop.run_in_executor(None, message_queue.get)
             logger.info(f"Processing queued message: {message[:80]}...")
-            # Always send to admin AND receivers (deduplicated)
             recipients = list({ADMIN_CHAT_ID} | set(RECEIVER_CHAT_IDS))
             logger.debug(f"Sending to {len(recipients)} recipients: {recipients}")
             for chat_id in recipients:
                 try:
-                    bot.send_message(chat_id=chat_id, text=message)
+                    await bot.send_message(chat_id=chat_id, text=message)
                     logger.info(f"✓ Sent to chat_id {chat_id}")
                 except Exception as e:
                     logger.error(f"Failed to send to {chat_id}: {e}")
             message_queue.task_done()
         except Exception as e:
-            logger.error(f"Error in send_queued_messages: {e}")
-            time.sleep(5)  # backoff on error
+            logger.error(f"Error in send_queued_messages_async: {e}")
+            await asyncio.sleep(5)  # async sleep
 
 def authorized_only(handler):
     """Decorator to restrict command to authorized chat IDs."""
@@ -241,6 +242,8 @@ async def removeuser_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 def run_telegram_bot():
     """Run the Telegram bot polling in main thread."""
+    import asyncio
+
     # Build application
     application = Application.builder().token(TG_BOT_TOKEN).build()
 
@@ -253,9 +256,10 @@ def run_telegram_bot():
     application.add_handler(CommandHandler("removeuser", removeuser_cmd))
     application.add_handler(CommandHandler("help", help_cmd))
 
-    # Start consumer thread for message queue
-    consumer_thread = threading.Thread(target=send_queued_messages, daemon=True)
-    consumer_thread.start()
+    # Start async queue consumer task
+    loop = asyncio.get_event_loop()
+    loop.create_task(send_queued_messages_async())
+    logger.info("Queue consumer task started")
 
     logger.info("Telegram bot starting polling...")
     application.run_polling(allowed_updates=Update.ALL_TYPES)
