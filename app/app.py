@@ -73,6 +73,22 @@ def log_to_file(filename, data):
         f.write("\n\n")
 
 
+def format_webhook_message(method, ip, path, content_type, body, subpath=''):
+    """Format webhook data into plain text message for Telegram."""
+    # Ensure body is string and trim to 255 chars
+    body_str = str(body) if body is not None else ''
+    body_preview = body_str[:255]
+
+    # Add truncation warning if needed
+    if len(body_str) > 255:
+        body_preview += "\n⚠ Full message in logs."
+
+    # Build full path
+    full_path = f"{path}{subpath}" if subpath else path
+
+    return f"Received {method} from {ip} | Path: {full_path} | Type: {content_type}\nBody: {body_preview}"
+
+
 # --- Routes ---
 @app.route('/')
 def index():
