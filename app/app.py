@@ -20,7 +20,8 @@ LOG_DIR = "logs"
 os.makedirs(LOG_DIR, exist_ok=True)  # Ensure logs directory exists
 
 # Load environment variables
-env_path = os.path.join(os.path.dirname(__file__), '..', '.env')
+# .env is in the same directory as app.py inside the container/app directory
+env_path = os.path.join(os.path.dirname(__file__), '.env')
 load_dotenv(env_path)
 
 # Configuration
