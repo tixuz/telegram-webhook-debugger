@@ -162,6 +162,13 @@ def view_log_file(filename):
 def custom_webhook_receiver(subpath):
     body_data = request.get_json(silent=True) or request.form.to_dict() or request.data.decode('utf-8')
 
+    # Determine content type
+    content_type = "raw"
+    if request.is_json:
+        content_type = "json"
+    elif request.form:
+        content_type = "form"
+
     log_data = {
         "method": request.method,
         "ip": request.remote_addr,
@@ -173,6 +180,22 @@ def custom_webhook_receiver(subpath):
 
     print("=== CUSTOM WEBHOOK RECEIVED ===")
     log_to_file("custom.log", log_data)
+
+    # Format and queue message for Telegram
+    message = format_webhook_message(
+        method=request.method,
+        ip=request.remote_addr,
+        path=request.path,
+        content_type=content_type,
+        body=body_data,
+        subpath=''  # request.path already includes full path
+    )
+    message_queue.put(message)
+
+    # Increment total counter
+    with webhooks_lock:
+        global total_webhooks
+        total_webhooks += 1
 
     return jsonify({"status": "received", "data": sanitize_dict(log_data)}), 200
 
