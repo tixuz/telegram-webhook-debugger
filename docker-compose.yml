@@ -1,0 +1,14 @@
+version: '3.8'
+
+services:
+  flask-webhook:
+    build: .
+    container_name: flask-webhook
+    ports:
+      - "8500:5000"
+    volumes:
+      - ./app/:/app
+      - ./.env:/app/.env:ro  # Mount .env as read-only
+    environment:
+      - FLASK_ENV=development
+    restart: unless-stopped
