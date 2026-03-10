@@ -1,6 +1,7 @@
 import csv
 import json
 import base64
+import logging
 import os
 import queue
 import re
@@ -10,6 +11,8 @@ from datetime import datetime
 from dotenv import load_dotenv
 from flask import Flask, request, jsonify
 from flask import send_from_directory
+from telegram import Update
+from telegram.ext import Application, CommandHandler, ContextTypes
 
 app = Flask(__name__)
 app.url_map.strict_slashes = False
@@ -46,6 +49,65 @@ webhooks_lock = threading.Lock()
 
 # Bot start time for uptime calculation
 start_time = datetime.now()
+
+# Logging configuration for python-telegram-bot
+logging.basicConfig(
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+    level=logging.INFO
+)
+logger = logging.getLogger(__name__)
+
+# Combined authorized set: admin + receivers
+AUTHORIZED_CHAT_IDS = {ADMIN_CHAT_ID} | set(RECEIVER_CHAT_IDS)
+
+# --- Telegram Bot ---
+
+def send_queued_messages():
+    """Stub - will be implemented in next task"""
+    pass
+
+async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text("Welcome! Use /help to see commands.")
+
+async def status_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    pass
+
+async def logs_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    pass
+
+async def clear_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    pass
+
+async def adduser_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    pass
+
+async def removeuser_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    pass
+
+async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    pass
+
+def run_telegram_bot():
+    """Run the Telegram bot polling in background."""
+    # Build application
+    application = Application.builder().token(TG_BOT_TOKEN).build()
+
+    # Register command handlers
+    application.add_handler(CommandHandler("start", start_cmd))
+    application.add_handler(CommandHandler("status", status_cmd))
+    application.add_handler(CommandHandler("logs", logs_cmd))
+    application.add_handler(CommandHandler("clear", clear_cmd))
+    application.add_handler(CommandHandler("adduser", adduser_cmd))
+    application.add_handler(CommandHandler("removeuser", removeuser_cmd))
+    application.add_handler(CommandHandler("help", help_cmd))
+
+    # Start consumer thread for message queue
+    consumer_thread = threading.Thread(target=send_queued_messages, daemon=True)
+    consumer_thread.start()
+
+    # Start polling
+    logger.info("Telegram bot started polling")
+    application.run_polling(allowed_updates=Update.ALL_TYPES)
 
 # --- Utility: Sanitize any string value for safe logging ---
 def sanitize_value(value):
