@@ -1,0 +1,156 @@
+import csv
+import json
+import base64
+import os
+import queue
+import re
+import threading
+import time
+from datetime import datetime
+from dotenv import load_dotenv
+from flask import Flask, request, jsonify
+from flask import send_from_directory
+
+app = Flask(__name__)
+app.url_map.strict_slashes = False
+LOG_DIR = "logs"
+os.makedirs(LOG_DIR, exist_ok=True)  # Ensure logs directory exists
+
+# Load environment variables
+env_path = os.path.join(os.path.dirname(__file__), '..', '.env')
+load_dotenv(env_path)
+
+# Configuration
+TG_BOT_TOKEN = os.getenv('TG_BOT_TOKEN')
+ADMIN_CHAT_ID = int(os.getenv('ADMIN_CHAT_ID', '0'))
+RECEIVER_IDS_STR = os.getenv('RECEIVER_CHAT_IDS', '')
+
+# Validate required config
+if not TG_BOT_TOKEN or not ADMIN_CHAT_ID:
+    raise ValueError("TG_BOT_TOKEN and ADMIN_CHAT_ID must be set in .env")
+
+# Parse receiver chat IDs
+RECEIVER_CHAT_IDS = []
+if RECEIVER_IDS_STR:
+    try:
+        RECEIVER_CHAT_IDS = [int(cid.strip()) for cid in RECEIVER_IDS_STR.split(',') if cid.strip()]
+    except ValueError:
+        raise ValueError("RECEIVER_CHAT_IDS must be comma-separated integers")
+
+# --- Utility: Sanitize any string value for safe logging ---
+def sanitize_value(value):
+    if isinstance(value, str):
+        # Replace control characters, limit length if needed
+        value = re.sub(r'[\x00-\x1f\x7f]', '', value)
+        return value.replace('\r', '\\r').replace('\n', '\\n')
+    return value
+
+# --- Sanitize dict recursively ---
+def sanitize_dict(data):
+    if isinstance(data, dict):
+        return {k: sanitize_dict(v) for k, v in data.items()}
+    elif isinstance(data, list):
+        return [sanitize_dict(item) for item in data]
+    else:
+        return sanitize_value(data)
+
+# --- File logger ---
+def log_to_file(filename, data):
+    full_path = os.path.join(LOG_DIR, filename)
+    with open(full_path, "a") as f:
+        f.write(f"[{datetime.now().isoformat()}]\n")
+        f.write(json.dumps(sanitize_dict(data), indent=2, ensure_ascii=False))
+        f.write("\n\n")
+
+
+# --- Routes ---
+@app.route('/')
+def index():
+    return '''
+    <html>
+    <head><title>Webhook Logger</title></head>
+    <body>
+        <h1>🧾 Webhook Logger Mini Server</h1>
+        <p>This mini Flask server logs all incoming webhook requests.</p>
+        <ul>
+            <li><strong><code>/webhook/custom</code></strong> – accepts anonymous webhook calls.</li>
+            </ul>
+        <p>👉 You can <a href="/logs">view logs here</a>.</p>
+    </body>
+    </html>
+    '''
+
+@app.route('/logs')
+def list_logs():
+     files = [f for f in os.listdir(LOG_DIR) if os.path.isfile(os.path.join(LOG_DIR, f))]
+     links = '\n'.join([f'<li><a href="/logs/{f}" target="_blank">{f}</a></li>' for f in sorted(files)])
+     return f'''
+     <html>
+     <head><title>Webhook Logs</title></head>
+     <body>
+         <h1>📁 Webhook Logs</h1>
+         <p>Click on a log file to view its contents:</p>
+         <ul>{links}</ul>
+         <p><a href="/">← Back to Index</a></p>
+     </body>
+     </html>
+     '''
+
+@app.route('/logs/<path:filename>')
+def view_log_file(filename):
+    full_path = os.path.join(LOG_DIR, filename)
+    if not os.path.isfile(full_path):
+        return "Log file not found", 404
+
+    with open(full_path, 'r', encoding='utf-8') as f:
+        content = f.read()
+
+    # Escape HTML chars for safe display
+    escaped = (
+        content
+        .replace('&', '&amp;')
+        .replace('<', '&lt;')
+        .replace('>', '&gt;')
+    )
+
+    return f'''
+    <html>
+    <head>
+        <title>{filename} - Log Viewer</title>
+        <style>
+            body {{ font-family: monospace; white-space: pre-wrap; background: #f9f9f9; padding: 1em; }}
+            a {{ display: block; margin-bottom: 1em; }}
+        </style>
+    </head>
+    <body>
+        <a href="/logs">← Back to Logs List</a>
+        <h2>{filename}</h2>
+        <pre>{escaped}</pre>
+    </body>
+    </html>
+    '''
+
+
+@app.route('/webhook/custom', defaults={'subpath': ''}, methods=['GET', 'POST', 'PUT', 'DELETE', 'PATCH'])
+@app.route('/webhook/custom/<path:subpath>', methods=['GET', 'POST', 'PUT', 'DELETE', 'PATCH'])
+def custom_webhook_receiver(subpath):
+    body_data = request.get_json(silent=True) or request.form.to_dict() or request.data.decode('utf-8')
+
+    log_data = {
+        "method": request.method,
+        "ip": request.remote_addr,
+        "query_string": request.args.to_dict(),
+        "headers": dict(request.headers),
+        "body": body_data,
+        "path_tail": f"/{subpath}" if subpath else ""
+    }
+
+    print("=== CUSTOM WEBHOOK RECEIVED ===")
+    log_to_file("custom.log", log_data)
+
+    return jsonify({"status": "received", "data": sanitize_dict(log_data)}), 200
+
+# --- Start server ---
+if __name__ == '__main__':
+    app.config['MAX_CONTENT_LENGTH'] = 2 * 1024 * 1024  # Optional: Limit to 2MB
+    app.run(host='0.0.0.0', port=5000)
